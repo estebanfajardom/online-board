@@ -21,6 +21,7 @@ export type SlotInstance = {
   imageUrl: string;
   isPriority: boolean;
   createdAt: string;
+  expiresAt: number;
   reactions: {
     like: number;
     fire: number;

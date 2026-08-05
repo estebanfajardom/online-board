@@ -25,11 +25,14 @@ El backend lee estas variables desde `backend/.env`:
 - `MAX_PRIORITY_SLOTS_SIMULTANEOUS`
 - `DAILY_CAPACITY_RESET_TIMEZONE`
 - `FREE_UPLOADS_PER_IP_PER_DAY`
+- `MAX_REACTIONS_PER_IP_PER_ITEM`
 - `MAX_UPLOAD_SIZE_MB`
 - `MODERATION_PROVIDER`
 - `REPORT_THRESHOLD`
+- `ROTATION_CHECK_INTERVAL_MS`
 - `ROTATION_LOCK_TTL_MS`
 - `CORS_ORIGIN` (opcional)
+  En `production` pasa a ser obligatorio.
 
 ## Scripts
 
@@ -42,4 +45,6 @@ El backend lee estas variables desde `backend/.env`:
 
 - Al arrancar, el backend verifica si el bucket configurado existe y lo crea si hace falta.
 - La rotacion corre dentro del mismo proceso Node. No hace falta un worker separado para este prototipo local.
+- Cada slot rota de forma independiente con `expiresAt` propio; un loop corto revisa expiraciones y rellena slots vacios apenas hay cola.
+- Si `NODE_ENV=production`, el backend exige `CORS_ORIGIN` antes de arrancar.
 - La moderacion real no existe todavia; `MODERATION_PROVIDER=mock` habilita el flujo simulado pedido en `MEMORY.md`.

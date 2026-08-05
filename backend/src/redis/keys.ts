@@ -19,3 +19,7 @@ export function reportsKey(id: string) {
 export function flaggedKey(id: string) {
   return `flagged:${id}`;
 }
+
+export function reactionsPerItemIpKey(itemId: string, ipHash: string) {
+  return `reactions:${itemId}:${ipHash}`;
+}

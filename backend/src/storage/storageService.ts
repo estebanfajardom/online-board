@@ -2,6 +2,7 @@ import {
   CreateBucketCommand,
   DeleteObjectCommand,
   HeadBucketCommand,
+  PutBucketPolicyCommand,
   PutObjectCommand
 } from "@aws-sdk/client-s3";
 import sharp from "sharp";
@@ -15,6 +16,26 @@ export class StorageService {
     } catch {
       await s3Client.send(new CreateBucketCommand({ Bucket: env.S3_BUCKET }));
     }
+
+    // Las imágenes se sirven directo desde el bucket (URL pública en
+    // ImageUrl), así que necesita permitir lectura anónima de objetos.
+    // Idempotente: se puede volver a aplicar sin efectos secundarios.
+    await s3Client.send(
+      new PutBucketPolicyCommand({
+        Bucket: env.S3_BUCKET,
+        Policy: JSON.stringify({
+          Version: "2012-10-17",
+          Statement: [
+            {
+              Effect: "Allow",
+              Principal: "*",
+              Action: ["s3:GetObject"],
+              Resource: [`arn:aws:s3:::${env.S3_BUCKET}/*`]
+            }
+          ]
+        })
+      })
+    );
   }
 
   async optimizeImage(fileBuffer: Buffer, mimeType: string): Promise<{ buffer: Buffer; contentType: string }> {

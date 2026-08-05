@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Redis } from "ioredis";
 import { env } from "../config/env.js";
 import type { BoardBroadcaster } from "../board/broadcaster.js";
@@ -6,6 +7,14 @@ import type { QueueService } from "../queue/queueService.js";
 import type { StorageService } from "../storage/storageService.js";
 import type { QueueItem, SlotInstance } from "../types.js";
 import { selectSlotsForRotation } from "./selection.js";
+
+const ROTATION_LOCK_KEY = "rotation:lock";
+const RELEASE_LOCK_SCRIPT = `
+if redis.call("get", KEYS[1]) == ARGV[1] then
+  return redis.call("del", KEYS[1])
+end
+return 0
+`;
 
 export class RotationService {
   private intervalHandle?: NodeJS.Timeout;
@@ -19,10 +28,12 @@ export class RotationService {
   ) {}
 
   async start() {
-    await this.rotate();
+    await this.checkSlots();
     this.intervalHandle = setInterval(() => {
-      void this.rotate();
-    }, env.SLOT_DURATION_SECONDS * 1000);
+      this.checkSlots().catch((error) => {
+        console.error("Error en el ciclo de rotacion", error);
+      });
+    }, env.ROTATION_CHECK_INTERVAL_MS);
   }
 
   stop() {
@@ -31,63 +42,43 @@ export class RotationService {
     }
   }
 
-  async rotate() {
-    const acquired = await this.redis.set("rotation:lock", "1", "PX", env.ROTATION_LOCK_TTL_MS, "NX");
-    if (!acquired) {
-      return;
-    }
-
-    try {
-      await this.clearCurrentSlots();
-      await this.fillSlots(env.SLOT_COUNT);
-    } finally {
-      await this.redis.del("rotation:lock");
-    }
+  async checkSlots(now = Date.now()) {
+    await this.withRotationLock(async () => {
+      await this.reconcileSlots(now);
+    });
   }
 
   async removeFlaggedItem(itemId: string) {
-    const removedSlot = this.boardState.removeSlotByItemId(itemId);
-    if (!removedSlot) {
-      return;
-    }
+    await this.withRotationLock(async () => {
+      const removedSlot = this.boardState.removeSlotByItemId(itemId);
+      if (!removedSlot) {
+        return;
+      }
 
-    await this.storageService.deleteObject(this.extractObjectKey(removedSlot.imageUrl));
-    await this.fillSpecificSlots([removedSlot.slotId]);
+      await this.storageService.deleteObject(this.extractObjectKey(removedSlot.imageUrl));
+      await this.fillSpecificSlots([removedSlot.slotId], Date.now());
+    });
   }
 
-  private async clearCurrentSlots() {
+  private async reconcileSlots(now: number) {
     const currentSlots = this.boardState.getSlots();
+    const expiredSlots = currentSlots.filter((slot) => now >= slot.expiresAt);
+
     await Promise.all(
-      currentSlots.map((slot) => this.storageService.deleteObject(this.extractObjectKey(slot.imageUrl)))
-    );
-    this.boardState.setSlots([]);
-  }
-
-  private async fillSlots(requestedSlots: number) {
-    const current = this.boardState.getSlots();
-    const currentPrioritySlots = current.filter((slot) => slot.isPriority).length;
-    const queueItems = await this.queueService.getQueueItems();
-    const selected = selectSlotsForRotation(
-      queueItems,
-      requestedSlots,
-      env.MAX_PRIORITY_SLOTS_SIMULTANEOUS,
-      currentPrioritySlots
+      expiredSlots.map(async (slot) => {
+        this.boardState.removeSlotById(slot.slotId);
+        await this.storageService.deleteObject(this.extractObjectKey(slot.imageUrl));
+      })
     );
 
-    await this.queueService.consumeItems(selected);
-
-    const nextSlots: SlotInstance[] = [
-      ...current,
-      ...selected.map((item, index) => this.toSlotInstance(item, current.length + index))
-    ];
-
-    this.boardState.setSlots(nextSlots);
-    const queueStatus = await this.queueService.getStatus();
-    this.broadcaster.broadcast(queueStatus);
+    const emptySlotIds = this.boardState.getEmptySlotIds(env.SLOT_COUNT);
+    await this.fillSpecificSlots(emptySlotIds, now);
   }
 
-  private async fillSpecificSlots(slotIds: string[]) {
+  private async fillSpecificSlots(slotIds: string[], now: number) {
     if (slotIds.length === 0) {
+      const queueStatus = await this.queueService.getStatus();
+      this.broadcaster.broadcast(queueStatus);
       return;
     }
 
@@ -103,15 +94,15 @@ export class RotationService {
 
     await this.queueService.consumeItems(selected);
 
-    const insertedSlots = selected.map((item, index) => this.toSlotInstance(item, 0, slotIds[index]));
-    this.boardState.setSlots(
-      [...current, ...insertedSlots].sort((left, right) => left.slotId.localeCompare(right.slotId))
-    );
+    selected.forEach((item, index) => {
+      this.boardState.replaceSlot(slotIds[index], this.toSlotInstance(item, slotIds[index], now));
+    });
+
     const queueStatus = await this.queueService.getStatus();
     this.broadcaster.broadcast(queueStatus);
   }
 
-  private toSlotInstance(item: QueueItem, index: number, slotId = `slot-${index + 1}`): SlotInstance {
+  private toSlotInstance(item: QueueItem, slotId: string, now: number): SlotInstance {
     return {
       slotId,
       itemId: item.id,
@@ -120,6 +111,7 @@ export class RotationService {
       imageUrl: item.imageUrl,
       isPriority: item.isPriority,
       createdAt: item.createdAt,
+      expiresAt: now + env.SLOT_DURATION_SECONDS * 1000,
       reactions: { like: 0, fire: 0 },
       concurrentViewers: 0,
       flagged: false
@@ -129,5 +121,25 @@ export class RotationService {
   private extractObjectKey(imageUrl: string) {
     const url = new URL(imageUrl);
     return url.pathname.split("/").slice(2).join("/");
+  }
+
+  private async withRotationLock<T>(fn: () => Promise<T>) {
+    const lockToken = randomUUID();
+    const acquired = await this.redis.set(
+      ROTATION_LOCK_KEY,
+      lockToken,
+      "PX",
+      env.ROTATION_LOCK_TTL_MS,
+      "NX"
+    );
+    if (!acquired) {
+      return null;
+    }
+
+    try {
+      return await fn();
+    } finally {
+      await this.redis.eval(RELEASE_LOCK_SCRIPT, 1, ROTATION_LOCK_KEY, lockToken);
+    }
   }
 }

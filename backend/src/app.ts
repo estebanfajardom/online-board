@@ -105,12 +105,16 @@ export function createApp(deps: AppDeps) {
         const requesterIp = getRequesterIp(req);
         const requesterIpHash = hashIp(requesterIp);
         const rateLimitKey = uploadsPerIpKey(env.DAILY_CAPACITY_RESET_TIMEZONE, requesterIpHash);
-        const currentUploads = await deps.redis.get(rateLimitKey);
-        if (Number(currentUploads ?? "0") >= env.FREE_UPLOADS_PER_IP_PER_DAY) {
-          res.status(429).json({
-            error: `Limite diario alcanzado: maximo ${env.FREE_UPLOADS_PER_IP_PER_DAY} uploads por IP.`
-          });
-          return;
+        const isBypassed = env.RATE_LIMIT_BYPASS_IPS.includes(requesterIp);
+
+        if (!isBypassed) {
+          const currentUploads = await deps.redis.get(rateLimitKey);
+          if (Number(currentUploads ?? "0") >= env.FREE_UPLOADS_PER_IP_PER_DAY) {
+            res.status(429).json({
+              error: `Limite diario alcanzado: maximo ${env.FREE_UPLOADS_PER_IP_PER_DAY} uploads por IP.`
+            });
+            return;
+          }
         }
 
         const id = createId();
@@ -145,7 +149,10 @@ export function createApp(deps: AppDeps) {
         };
 
         await deps.queueService.enqueue(queueItem);
-        await deps.redis.multi().incr(rateLimitKey).expire(rateLimitKey, 60 * 60 * 48).exec();
+        if (!isBypassed) {
+          await deps.redis.multi().incr(rateLimitKey).expire(rateLimitKey, 60 * 60 * 48).exec();
+        }
+        await deps.rotationService.checkSlots();
 
         res.status(201).json({
           item: queueItem

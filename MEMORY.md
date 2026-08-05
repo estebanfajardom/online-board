@@ -51,7 +51,8 @@ la lógica de prioridad listos (ver §5) pero sin pasarela de pago.
 - Contador de vistas en vivo por imagen.
 - Historial/estadísticas simples para quien sube.
 - Categorías/canales (arte, negocios, memes, personal) — futuro, no MVP.
-- Reacciones simples (like/fuego), sin registro, por sesión.
+- Reacciones simples (like/fuego), sin registro, por sesión, con límite de
+  `MAX_REACTIONS_PER_IP_PER_ITEM` por IP por foto para evitar inflar métricas.
 - **Mosaico de 4 slots en paralelo**, rotando cada 2 min, con reacciones habilitadas.
 - Watermark leve con el nombre del sitio (evita uso como hosting gratuito) — futuro.
 - Botón de reporte visible mientras la imagen está en pantalla.
@@ -63,8 +64,29 @@ la lógica de prioridad listos (ver §5) pero sin pasarela de pago.
 - **Cola limitada al día**, no infinita (10,000 imágenes × 2 min ≈ 14 días de espera
   mataría la propuesta). Se calcula cuánto tiempo queda en el día → eso define los
   slots disponibles.
-- Capacidad diaria con 4 slots × 2 min: 1,440 min ÷ 2 = 720 img/día/slot × 4 =
-  **2,880 imágenes/día de capacidad total**. Se resetea a las 00:00.
+- **Cambio de diseño (post-MVP v1)**: se pasó de mosaico de 4 slots a **1 solo
+  slot dominante a pantalla completa**. Motivo: con 4 marcas/imágenes mostrándose
+  a la vez, podían aparecer lado a lado contenidos en conflicto (competidores
+  directos, temas sensibles chocando entre sí) — riesgo real para la propuesta
+  de "publicidad". Un solo slot también es más premium para quien paga (su
+  imagen monopoliza toda la atención, no comparte pantalla).
+  - Para no perder capacidad diaria, la duración por imagen bajó de 2 min. Se
+    probó primero en 30s (2,880 img/día, igual que los 4 slots × 2min de
+    antes) y se ajustó a **40 segundos** — la diferencia de capacidad (2,160
+    vs 2,880 img/día) es irrelevante a esta escala, y 40s se siente menos
+    apresurado para que la imagen sea llamativa. La fórmula
+    `dailyCapacity = (86400 / SLOT_DURATION_SECONDS) * SLOT_COUNT` ya estaba
+    escrita de forma genérica, así que este cambio es principalmente de
+    configuración (`SLOT_COUNT=1`, `SLOT_DURATION_SECONDS=40`) + ajustes de
+    layout en el frontend (que asumía una grilla de 4). Es trivial volver a
+    ajustar este número más adelante con datos reales de uso.
+  - Con `SLOT_COUNT=1`, `MAX_PRIORITY_SLOTS_SIMULTANEOUS` deja de tener
+    relevancia práctica en el mosaico (ya no hay "varios slots" que competir),
+    pero se deja el mecanismo intacto por si en el futuro se reintroduce más de
+    un slot.
+- Capacidad diaria: `(86400 / SLOT_DURATION_SECONDS) * SLOT_COUNT` = **2,160
+  imágenes/día de capacidad total** (con la config actual: 1 slot × 40s). Se
+  resetea a las 00:00.
 - El contador debe mostrar: imágenes en cola + slots libres restantes hoy.
 - **Cola como Redis sorted set**: `score = timestamp_llegada - (prioridad_pagada * PESO_GRANDE)`.
   Prioridad ≥1 siempre queda antes que las gratuitas, sin importar cuándo llegaron;
@@ -72,8 +94,17 @@ la lógica de prioridad listos (ver §5) pero sin pasarela de pago.
 - **Tope de slots de pago simultáneos en el mosaico** (ej. máx. 2 de 4): evita que un
   solo comprador monopolice el mosaico. Configurable por env var.
 - Motor de rotación: un solo worker con lock (evita doble avance si se escala a
-  varios procesos). Cada N segundos saca el siguiente → marca "mostrando ahora" →
-  notifica a todos los clientes conectados vía WebSocket (Socket.IO), no polling.
+  varios procesos). Notifica a todos los clientes conectados vía WebSocket
+  (Socket.IO), no polling.
+  - **Corrección importante (post-MVP v1)**: cada slot tiene su **propio
+    temporizador independiente** (`expiresAt` individual), NO un tick global que
+    limpia y rellena los 4 slots a la vez. Cuando el tiempo de un slot puntual se
+    cumple, SOLO ese slot se libera y se rellena con el siguiente ítem de la cola
+    (si hay); los demás slots siguen su propio conteo sin verse afectados. Un slot
+    vacío (sin nada esperando en cola) se rellena apenas entra algo nuevo, sin
+    esperar a un ciclo global. Esto evita el efecto "los 4 cambian de golpe" y que
+    una imagen recién subida quede esperando un ciclo completo en vez de ocupar un
+    slot libre de inmediato.
 - Borrado: al terminar el tiempo de exhibición, el worker borra el archivo del
   storage inmediatamente. TTL/lifecycle rule como respaldo (10 min) por si el
   borrado activo falla.
@@ -135,9 +166,32 @@ misma interfaz.
 - Estas reglas se van puliendo a medida que avanza el proyecto — cualquier cambio
   a esta sección se anota también en el CHANGELOG.
 
-## 10. Pendientes / próximos temas
+## 10. Diseño de interfaz (UI/UX) — decisiones v1 (actualizado en v2, ver §5)
 
-- Diseño final del mosaico de 4 slots (interacción, reacciones, transiciones).
+- **Tema oscuro** (fondo casi negro), no claro. La imagen es la protagonista.
+- **Un slot dominante ocupa toda la pantalla disponible** (ver §5 — se pasó de
+  mosaico de 4 a 1 solo slot). La imagen se muestra **completa, sin recortar**
+  (`object-fit: contain`, con fondo negro rellenando el espacio sobrante) — NO
+  `object-fit: cover`, que recorta partes de la imagen para llenar el
+  contenedor. Título/descripción/reacciones/reporte se muestran como una capa
+  compacta superpuesta (ej. franja inferior con gradiente sobre la imagen), no
+  como bloques de texto grandes que le quiten espacio a la imagen.
+- **Estadísticas (cola, capacidad, slot) como HUD de telemetría**: una franja
+  fina y discreta (arriba o en una esquina), tipografía pequeña, que no compita
+  visualmente con la imagen.
+- **Upload como botón flotante** (ej. "+" en una esquina) que abre un formulario
+  **superpuesto** (modal/overlay con fondo oscurecido), no un panel fijo que
+  ocupa espacio permanente en la pantalla.
+- **Responsive**: resolución mínima soportada 1366×768, adaptando hacia arriba
+  según el tamaño real de pantalla detectado (layout fluido, tipografía con
+  `clamp()`, sin scroll horizontal).
+
+## 11. Pendientes / próximos temas
+
+- Si más adelante se quiere volver a más de un slot simultáneo (más capacidad
+  de exhibición), evaluar categorías/canales (§4) primero para evitar el
+  problema de marcas/contenido conflictivo lado a lado que motivó el cambio a
+  slot único (§5).
 - Validación de demanda real (buscar comunidades/foros donde la gente ya pague por
   exposición similar) — sigue pendiente, recomendado hacer antes de invertir mucho
   más tiempo de desarrollo.
