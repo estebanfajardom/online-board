@@ -10,13 +10,18 @@ import type { ReportService } from "../src/services/reportService.js";
 import type { StorageService } from "../src/storage/storageService.js";
 import type { RotationService } from "../src/worker/rotationService.js";
 
-vi.mock("../src/config/env.js", () => ({
-  env: {
+const { mockEnv } = vi.hoisted(() => ({
+  mockEnv: {
     MAX_UPLOAD_SIZE_MB: 1,
     FREE_UPLOADS_PER_IP_PER_DAY: 10,
+    RATE_LIMIT_BYPASS_IPS: [] as string[],
     DAILY_CAPACITY_RESET_TIMEZONE: "America/Bogota",
     CORS_ORIGIN: undefined
   }
+}));
+
+vi.mock("../src/config/env.js", () => ({
+  env: mockEnv
 }));
 
 describe("POST /api/images", () => {
@@ -47,10 +52,11 @@ describe("POST /api/images", () => {
   const boardState = new BoardState();
   const broadcaster = { applyViewerCounts: vi.fn(), broadcast: vi.fn() } as unknown as BoardBroadcaster;
   const reportService = { addReport: vi.fn() } as unknown as ReportService;
-  const rotationService = { removeFlaggedItem: vi.fn() } as unknown as RotationService;
+  const rotationService = { removeFlaggedItem: vi.fn(), checkSlots: vi.fn() } as unknown as RotationService;
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockEnv.RATE_LIMIT_BYPASS_IPS = [];
     redis.get.mockResolvedValue("0");
   });
 
@@ -94,5 +100,45 @@ describe("POST /api/images", () => {
 
     expect(response.status).toBe(400);
     expect(response.body.error).toContain("1MB");
+  });
+
+  it("encola un upload valido e incrementa el rate limit", async () => {
+    const app = buildApp();
+
+    const response = await request(app)
+      .post("/api/images")
+      .field("title", "Demo")
+      .field("description", "Desc")
+      .attach("image", Buffer.from("abc"), {
+        filename: "demo.jpg",
+        contentType: "image/jpeg"
+      });
+
+    expect(response.status).toBe(201);
+    expect(queueService.enqueue).toHaveBeenCalledTimes(1);
+    expect(storageService.uploadObject).toHaveBeenCalledTimes(1);
+    expect(redis.get).toHaveBeenCalledTimes(1);
+    expect(redis.multi).toHaveBeenCalledTimes(1);
+    expect(rotationService.checkSlots).toHaveBeenCalledTimes(1);
+  });
+
+  it("omite el chequeo e incremento del rate limit cuando la IP esta en bypass", async () => {
+    mockEnv.RATE_LIMIT_BYPASS_IPS = ["::ffff:127.0.0.1", "::1", "127.0.0.1"];
+    const app = buildApp();
+
+    const response = await request(app)
+      .post("/api/images")
+      .field("title", "Demo")
+      .field("description", "Desc")
+      .attach("image", Buffer.from("abc"), {
+        filename: "demo.jpg",
+        contentType: "image/jpeg"
+      });
+
+    expect(response.status).toBe(201);
+    expect(queueService.enqueue).toHaveBeenCalledTimes(1);
+    expect(redis.get).not.toHaveBeenCalled();
+    expect(redis.multi).not.toHaveBeenCalled();
+    expect(rotationService.checkSlots).toHaveBeenCalledTimes(1);
   });
 });

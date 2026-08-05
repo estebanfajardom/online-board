@@ -6,7 +6,7 @@ import { UploadForm } from "./components/UploadForm";
 import type { BoardState } from "./types";
 
 const WS_URL = import.meta.env.VITE_WS_URL ?? "http://localhost:4000";
-const SLOT_COUNT = Number(import.meta.env.VITE_SLOT_COUNT ?? 4);
+const SLOT_COUNT = Number(import.meta.env.VITE_SLOT_COUNT ?? 1);
 
 const emptyBoardState: BoardState = {
   slots: [],
@@ -22,6 +22,8 @@ export default function App() {
   const [socket, setSocket] = useState<Socket | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [reactionError, setReactionError] = useState<string | null>(null);
+  const [isUploadOpen, setIsUploadOpen] = useState(false);
 
   async function refreshBoard() {
     try {
@@ -46,12 +48,46 @@ export default function App() {
       setLoading(false);
       setError(null);
     });
+    nextSocket.on("reaction:error", (payload: { message: string }) => {
+      setReactionError(payload.message);
+    });
     setSocket(nextSocket);
 
     return () => {
       nextSocket.disconnect();
     };
   }, []);
+
+  useEffect(() => {
+    if (!isUploadOpen) {
+      return;
+    }
+
+    function handleEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setIsUploadOpen(false);
+      }
+    }
+
+    window.addEventListener("keydown", handleEscape);
+    return () => {
+      window.removeEventListener("keydown", handleEscape);
+    };
+  }, [isUploadOpen]);
+
+  useEffect(() => {
+    if (!reactionError) {
+      return;
+    }
+
+    const timeoutId = window.setTimeout(() => {
+      setReactionError(null);
+    }, 3000);
+
+    return () => {
+      window.clearTimeout(timeoutId);
+    };
+  }, [reactionError]);
 
   const { queued, dailyCapacity, slotsRemainingToday } = boardState.queueStatus;
   const statsLabel = `${queued} en cola / ${dailyCapacity} disponibles hoy (${slotsRemainingToday} libres)`;
@@ -69,45 +105,71 @@ export default function App() {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-7xl flex-col gap-8 px-4 py-8 md:px-6 lg:flex-row lg:items-start">
-      <section className="w-full lg:w-[380px] lg:sticky lg:top-6">
-        <div className="mb-4 rounded-[2rem] bg-board-900 p-6 text-white shadow-frame">
-          <p className="text-xs uppercase tracking-[0.28em] text-board-100">Online Board MVP</p>
-          <h1 className="mt-3 text-4xl font-semibold">Tablero rotativo en vivo</h1>
-          <p className="mt-3 text-sm leading-6 text-board-100">
-            Subidas anonimas, cola diaria, prioridad opcional de prueba y broadcast en tiempo real.
-          </p>
-          <p className="mt-6 rounded-full bg-white/10 px-4 py-2 text-sm font-medium">{statsLabel}</p>
-        </div>
-
-        <UploadForm onUploaded={refreshBoard} />
-      </section>
-
-      <section className="w-full space-y-4">
-        <div className="flex items-center justify-between rounded-[2rem] border border-board-100 bg-white/75 px-5 py-4 shadow-frame">
-          <div>
-            <h2 className="text-2xl font-semibold text-board-900">Mosaico actual</h2>
-            <p className="text-sm text-board-700">Los cambios llegan por Socket.IO sin recargar la pagina.</p>
+    <>
+      <main className="relative min-h-screen overflow-x-hidden px-[clamp(1rem,2vw,2rem)] pb-8 pt-[clamp(4.5rem,7vw,6rem)]">
+        <header className="pointer-events-none fixed inset-x-0 top-0 z-20 px-[clamp(1rem,2vw,2rem)] pt-4">
+          <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-4 rounded-full border border-white/10 bg-black/45 px-4 py-3 text-[0.7rem] uppercase tracking-[0.28em] text-white/65 shadow-[0_14px_40px_rgba(0,0,0,0.35)] backdrop-blur-xl">
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="h-2 w-2 rounded-full bg-cyan-300 shadow-[0_0_16px_rgba(34,211,238,0.9)]" />
+              <span className="truncate">Online Board Live Mosaic</span>
+            </div>
+            <div className="flex items-center gap-4 text-right">
+              <span>{statsLabel}</span>
+            </div>
           </div>
-          <span className="rounded-full bg-board-50 px-4 py-2 text-sm font-medium text-board-900">
-            {SLOT_COUNT} slots
-          </span>
-        </div>
+        </header>
 
-        {error ? <p className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p> : null}
-        {loading ? (
-          <div className="rounded-[2rem] border border-board-100 bg-white/75 p-8 text-board-700 shadow-frame">
-            Cargando tablero...
+        <section className="mx-auto max-w-[1600px]">
+          {error ? (
+            <p className="mb-4 rounded-2xl border border-red-500/25 bg-red-500/10 px-4 py-3 text-sm text-red-200">
+              {error}
+            </p>
+          ) : null}
+          {reactionError ? (
+            <p className="mb-4 rounded-2xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
+              {reactionError}
+            </p>
+          ) : null}
+          {loading ? (
+            <div className="flex min-h-[calc(100vh-10rem)] items-center justify-center rounded-[2rem] border border-white/10 bg-white/[0.03] text-white/55 shadow-[0_30px_80px_rgba(0,0,0,0.45)]">
+              Cargando tablero...
+            </div>
+          ) : (
+            <BoardGrid
+              slotCount={SLOT_COUNT}
+              slots={boardState.slots}
+              onReact={handleReaction}
+              onReport={handleReport}
+            />
+          )}
+        </section>
+      </main>
+
+      <button
+        type="button"
+        aria-label="Abrir modal de upload"
+        onClick={() => setIsUploadOpen(true)}
+        className="fixed bottom-6 right-6 z-30 flex h-16 w-16 items-center justify-center rounded-full border border-cyan-300/20 bg-cyan-400 text-[2rem] font-light text-slate-950 shadow-[0_20px_50px_rgba(34,211,238,0.35)] transition hover:scale-[1.03] hover:bg-cyan-300"
+      >
+        +
+      </button>
+
+      {isUploadOpen ? (
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-black/72 px-4 py-8 backdrop-blur-md"
+          onClick={() => setIsUploadOpen(false)}
+        >
+          <div
+            className="w-full max-w-2xl"
+            onClick={(event) => event.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Modal de upload"
+          >
+            <UploadForm onUploaded={refreshBoard} onClose={() => setIsUploadOpen(false)} />
           </div>
-        ) : (
-          <BoardGrid
-            slotCount={SLOT_COUNT}
-            slots={boardState.slots}
-            onReact={handleReaction}
-            onReport={handleReport}
-          />
-        )}
-      </section>
-    </main>
+        </div>
+      ) : null}
+    </>
   );
 }

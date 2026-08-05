@@ -19,10 +19,10 @@ export class RotationService {
   ) {}
 
   async start() {
-    await this.rotate();
+    await this.checkSlots();
     this.intervalHandle = setInterval(() => {
-      void this.rotate();
-    }, env.SLOT_DURATION_SECONDS * 1000);
+      void this.checkSlots();
+    }, env.ROTATION_CHECK_INTERVAL_MS);
   }
 
   stop() {
@@ -31,15 +31,14 @@ export class RotationService {
     }
   }
 
-  async rotate() {
+  async checkSlots(now = Date.now()) {
     const acquired = await this.redis.set("rotation:lock", "1", "PX", env.ROTATION_LOCK_TTL_MS, "NX");
     if (!acquired) {
       return;
     }
 
     try {
-      await this.clearCurrentSlots();
-      await this.fillSlots(env.SLOT_COUNT);
+      await this.reconcileSlots(now);
     } finally {
       await this.redis.del("rotation:lock");
     }
@@ -52,42 +51,28 @@ export class RotationService {
     }
 
     await this.storageService.deleteObject(this.extractObjectKey(removedSlot.imageUrl));
-    await this.fillSpecificSlots([removedSlot.slotId]);
+    await this.fillSpecificSlots([removedSlot.slotId], Date.now());
   }
 
-  private async clearCurrentSlots() {
+  private async reconcileSlots(now: number) {
     const currentSlots = this.boardState.getSlots();
+    const expiredSlots = currentSlots.filter((slot) => now >= slot.expiresAt);
+
     await Promise.all(
-      currentSlots.map((slot) => this.storageService.deleteObject(this.extractObjectKey(slot.imageUrl)))
-    );
-    this.boardState.setSlots([]);
-  }
-
-  private async fillSlots(requestedSlots: number) {
-    const current = this.boardState.getSlots();
-    const currentPrioritySlots = current.filter((slot) => slot.isPriority).length;
-    const queueItems = await this.queueService.getQueueItems();
-    const selected = selectSlotsForRotation(
-      queueItems,
-      requestedSlots,
-      env.MAX_PRIORITY_SLOTS_SIMULTANEOUS,
-      currentPrioritySlots
+      expiredSlots.map(async (slot) => {
+        this.boardState.removeSlotById(slot.slotId);
+        await this.storageService.deleteObject(this.extractObjectKey(slot.imageUrl));
+      })
     );
 
-    await this.queueService.consumeItems(selected);
-
-    const nextSlots: SlotInstance[] = [
-      ...current,
-      ...selected.map((item, index) => this.toSlotInstance(item, current.length + index))
-    ];
-
-    this.boardState.setSlots(nextSlots);
-    const queueStatus = await this.queueService.getStatus();
-    this.broadcaster.broadcast(queueStatus);
+    const emptySlotIds = this.boardState.getEmptySlotIds(env.SLOT_COUNT);
+    await this.fillSpecificSlots(emptySlotIds, now);
   }
 
-  private async fillSpecificSlots(slotIds: string[]) {
+  private async fillSpecificSlots(slotIds: string[], now: number) {
     if (slotIds.length === 0) {
+      const queueStatus = await this.queueService.getStatus();
+      this.broadcaster.broadcast(queueStatus);
       return;
     }
 
@@ -103,15 +88,15 @@ export class RotationService {
 
     await this.queueService.consumeItems(selected);
 
-    const insertedSlots = selected.map((item, index) => this.toSlotInstance(item, 0, slotIds[index]));
-    this.boardState.setSlots(
-      [...current, ...insertedSlots].sort((left, right) => left.slotId.localeCompare(right.slotId))
-    );
+    selected.forEach((item, index) => {
+      this.boardState.replaceSlot(slotIds[index], this.toSlotInstance(item, slotIds[index], now));
+    });
+
     const queueStatus = await this.queueService.getStatus();
     this.broadcaster.broadcast(queueStatus);
   }
 
-  private toSlotInstance(item: QueueItem, index: number, slotId = `slot-${index + 1}`): SlotInstance {
+  private toSlotInstance(item: QueueItem, slotId: string, now: number): SlotInstance {
     return {
       slotId,
       itemId: item.id,
@@ -120,6 +105,7 @@ export class RotationService {
       imageUrl: item.imageUrl,
       isPriority: item.isPriority,
       createdAt: item.createdAt,
+      expiresAt: now + env.SLOT_DURATION_SECONDS * 1000,
       reactions: { like: 0, fire: 0 },
       concurrentViewers: 0,
       flagged: false

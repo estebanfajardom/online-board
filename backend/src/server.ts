@@ -7,6 +7,9 @@ import { env } from "./config/env.js";
 import { createModerationProvider } from "./moderation/index.js";
 import { redis } from "./redis/client.js";
 import { QueueService } from "./queue/queueService.js";
+import { handleReactionAdd } from "./reactions/handleReactionAdd.js";
+import { reactionPayloadSchema } from "./reactions/reactionPayload.js";
+import { ReactionService } from "./reactions/reactionService.js";
 import { ReportService } from "./services/reportService.js";
 import { StorageService } from "./storage/storageService.js";
 import { RotationService } from "./worker/rotationService.js";
@@ -24,6 +27,7 @@ async function bootstrap() {
   );
   const moderationProvider = createModerationProvider();
   const reportService = new ReportService(redis);
+  const reactionService = new ReactionService(redis);
   let broadcaster!: BoardBroadcaster;
   let rotationService!: RotationService;
 
@@ -56,9 +60,30 @@ async function bootstrap() {
     broadcaster.syncSocketRooms(socket);
     broadcaster.broadcast(await queueService.getStatus());
 
-    socket.on("reaction:add", async (payload: { slotId: string; type: "like" | "fire" }) => {
-      boardState.updateReaction(payload.slotId, payload.type);
-      broadcaster.broadcast(await queueService.getStatus());
+    socket.on("reaction:add", async (payload: unknown) => {
+      const parsedPayload = reactionPayloadSchema.safeParse(payload);
+      if (!parsedPayload.success) {
+        socket.emit("reaction:error", {
+          message: "Payload invalido."
+        });
+        return;
+      }
+
+      try {
+        await handleReactionAdd({
+          boardState,
+          broadcaster,
+          reactionService,
+          socket,
+          payload: parsedPayload.data,
+          getQueueStatus: () => queueService.getStatus()
+        });
+      } catch (error) {
+        console.error("Error procesando reaction:add", error);
+        socket.emit("reaction:error", {
+          message: "Ocurrio un error, intenta de nuevo."
+        });
+      }
     });
 
     socket.on("disconnect", async () => {
@@ -66,11 +91,20 @@ async function bootstrap() {
     });
   });
 
-  await rotationService.start();
-
-  httpServer.listen(env.PORT, () => {
-    console.log(`Backend escuchando en http://localhost:${env.PORT}`);
+  await new Promise<void>((resolve, reject) => {
+    httpServer.once("error", reject);
+    httpServer.listen(env.PORT, () => {
+      httpServer.removeListener("error", reject);
+      console.log(`Backend escuchando en http://localhost:${env.PORT}`);
+      resolve();
+    });
   });
+
+  // El worker de rotación solo arranca una vez el servidor confirmó el bind
+  // del puerto — si dos instancias compiten por el mismo puerto, la que
+  // pierde nunca debe quedar corriendo el ciclo de rotación como "zombie"
+  // consumiendo la cola compartida de Redis sin servir nada.
+  await rotationService.start();
 }
 
 bootstrap().catch((error) => {
