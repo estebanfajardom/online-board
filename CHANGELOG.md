@@ -25,10 +25,15 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 - Se endurecio el backend de reacciones: validacion runtime del payload de Socket.IO, manejo explicito de errores async y contador atomico por IP+foto para evitar carreras.
 - Los defaults de configuracion del backend ahora reflejan el modelo actual de 1 slot / 40 segundos, y `CORS_ORIGIN` pasa a ser obligatorio en produccion.
 - Se limpio `backend/tests/` de artefactos `.js` compilados y se amplio la suite con casos de concurrencia en reacciones y uploads exitosos con y sin bypass de rate limit.
+- El worker de rotacion ahora usa un lock distribuido con token de propiedad y liberacion segura, tambien al retirar items reportados, para evitar que una instancia libere el lock de otra por error.
+- Las reacciones en vivo ahora validan que el slot siga apuntando al mismo `itemId` despues del roundtrip a Redis, evitando sumar likes/fire a una imagen distinta si la rotacion cambia justo en ese intervalo.
+- El orden interno de slots del tablero ahora es numerico (`slot-2` antes de `slot-10`) y el countdown visual redondea hacia arriba para no mostrar expiracion anticipada.
 
 ### Fixed
 - El bucket S3-compatible (MinIO) se creaba sin policy de lectura pública, así que las imágenes servidas al frontend devolvían 403. Ahora `ensureBucketExists()` aplica una policy de `GetObject` público al arrancar el backend.
 - `rotationService.start()` se llamaba antes de confirmar que `httpServer.listen()` bindeó el puerto. Si dos instancias del backend competían por el mismo puerto, la que perdía el bind igual quedaba corriendo el ciclo de rotación como proceso "zombie", consumiendo imágenes de la cola compartida en Redis sin servir nada. Ahora el worker solo arranca tras confirmar el bind exitoso del servidor HTTP.
+- El loop periodico del worker ahora captura y loguea fallos async de `checkSlots()` en lugar de dejarlos como promesas rechazadas sin manejar.
+- Las pruebas de reacciones y countdown quedaron alineadas con el comportamiento real del limite por foto y el nuevo redondeo del temporizador.
 
 ### Added (dev tooling)
 - `RATE_LIMIT_BYPASS_IPS`: lista de IPs exentas del límite diario de uploads, solo para pruebas locales (dejar vacío en producción).

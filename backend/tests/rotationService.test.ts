@@ -42,9 +42,23 @@ function buildSlot(slotId: string, itemId: string, expiresAt: number, isPriority
 }
 
 describe("RotationService", () => {
+  let lockValue: string | null;
+
   const redis = {
-    set: vi.fn(),
-    del: vi.fn()
+    set: vi.fn(async (_key: string, value: string) => {
+      if (lockValue) {
+        return null;
+      }
+      lockValue = value;
+      return "OK";
+    }),
+    eval: vi.fn(async (_script: string, _keys: number, _key: string, token: string) => {
+      if (lockValue === token) {
+        lockValue = null;
+        return 1;
+      }
+      return 0;
+    })
   } as any;
 
   const queueService = {
@@ -66,8 +80,7 @@ describe("RotationService", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    redis.set.mockResolvedValue("OK");
-    redis.del.mockResolvedValue(1);
+    lockValue = null;
     queueService.consumeItems.mockResolvedValue(undefined);
     queueService.getStatus.mockResolvedValue({ queued: 0, dailyCapacity: 10, slotsRemainingToday: 8 });
     boardState = new BoardState();
@@ -118,6 +131,60 @@ describe("RotationService", () => {
     expect(boardState.getSlotById("slot-2")?.itemId).toBe("still-live");
     expect(boardState.getSlotById("slot-2")?.expiresAt).toBe(5000);
     expect(boardState.getSlotById("slot-3")?.itemId).toBe("queued-free");
+    expect(boardState.getSlotById("slot-1")?.itemId).toBe("queued-priority");
+  });
+
+  it("solo deja entrar una ejecucion al lock cuando dos chequeos compiten", async () => {
+    boardState.setSlots([buildSlot("slot-1", "expired-1", 1000)]);
+
+    let resolveDelete: (() => void) | undefined;
+    storageService.deleteObject.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveDelete = resolve;
+        })
+    );
+
+    const firstRun = rotationService.checkSlots(2000);
+    await Promise.resolve();
+    const secondRun = rotationService.checkSlots(2000);
+
+    expect(redis.set).toHaveBeenCalledTimes(2);
+    expect(storageService.deleteObject).toHaveBeenCalledTimes(1);
+    expect(queueService.getQueueItems).not.toHaveBeenCalled();
+
+    resolveDelete?.();
+    await Promise.all([firstRun, secondRun]);
+
+    expect(queueService.consumeItems).toHaveBeenCalledTimes(1);
+    expect(redis.eval).toHaveBeenCalledTimes(1);
+  });
+
+  it("removeFlaggedItem respeta el mismo lock que el ciclo de rotacion", async () => {
+    boardState.setSlots([buildSlot("slot-1", "flagged", 1000)]);
+
+    let resolveDelete: (() => void) | undefined;
+    storageService.deleteObject.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveDelete = resolve;
+        })
+    );
+
+    const runningCheck = rotationService.checkSlots(2000);
+    await Promise.resolve();
+
+    await rotationService.removeFlaggedItem("flagged");
+
+    expect(storageService.deleteObject).toHaveBeenCalledTimes(1);
+    expect(storageService.deleteObject).toHaveBeenCalledWith("flagged.jpg");
+    expect(queueService.getQueueItems).not.toHaveBeenCalled();
+
+    resolveDelete?.();
+    await runningCheck;
+
+    expect(queueService.getQueueItems).toHaveBeenCalledTimes(1);
+    expect(queueService.consumeItems).toHaveBeenCalledTimes(1);
     expect(boardState.getSlotById("slot-1")?.itemId).toBe("queued-priority");
   });
 });

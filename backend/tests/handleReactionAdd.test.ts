@@ -67,7 +67,7 @@ describe("handleReactionAdd", () => {
 
   it("rechaza la reaccion al superar el tope sin hacer broadcast", async () => {
     const reactionService = {
-      registerReaction: vi.fn().mockResolvedValue({ allowed: false, count: 2 })
+      registerReaction: vi.fn().mockResolvedValue({ allowed: false, count: 3 })
     } as any;
 
     await handleReactionAdd({
@@ -84,5 +84,27 @@ describe("handleReactionAdd", () => {
     expect(socket.emit).toHaveBeenCalledWith("reaction:error", {
       message: "Maximo 2 reacciones por foto."
     });
+  });
+
+  it("ignora la reaccion si el slot cambio de item mientras esperaba Redis", async () => {
+    const reactionService = {
+      registerReaction: vi.fn().mockImplementation(async () => {
+        boardState.replaceSlot("slot-1", buildSlot("slot-1", "item-2"));
+        return { allowed: true, count: 1 };
+      })
+    } as any;
+
+    await handleReactionAdd({
+      boardState,
+      broadcaster,
+      reactionService,
+      socket,
+      payload: { slotId: "slot-1", type: "like" },
+      getQueueStatus
+    });
+
+    expect(boardState.getSlotById("slot-1")?.itemId).toBe("item-2");
+    expect(boardState.getSlotById("slot-1")?.reactions.like).toBe(0);
+    expect(broadcaster.broadcast).not.toHaveBeenCalled();
   });
 });

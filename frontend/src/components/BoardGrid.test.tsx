@@ -78,4 +78,26 @@ describe("BoardGrid", () => {
     expect(screen.getByText("Expira en 9s")).toBeInTheDocument();
     vi.useRealTimers();
   });
+
+  it("redondea el countdown hacia arriba para no expirar antes de tiempo", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-05T12:00:00.000Z"));
+
+    render(
+      <BoardGrid
+        slotCount={1}
+        slots={[
+          {
+            ...buildSlot(),
+            expiresAt: Date.now() + 10500
+          }
+        ]}
+        onReact={() => undefined}
+        onReport={async () => undefined}
+      />
+    );
+
+    expect(screen.getByText("Expira en 11s")).toBeInTheDocument();
+    vi.useRealTimers();
+  });
 });

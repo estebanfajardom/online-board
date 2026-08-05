@@ -30,12 +30,18 @@ export async function handleReactionAdd({
   }
 
   const ipHash = hashIp(socket.handshake.address);
-  const reactionResult = await reactionService.registerReaction(slot.itemId, ipHash);
+  const itemId = slot.itemId;
+  const reactionResult = await reactionService.registerReaction(itemId, ipHash);
 
   if (!reactionResult.allowed) {
     socket.emit("reaction:error", {
       message: `Maximo ${env.MAX_REACTIONS_PER_IP_PER_ITEM} reacciones por foto.`
     });
+    return;
+  }
+
+  const currentSlot = boardState.getSlotById(payload.slotId);
+  if (!currentSlot || currentSlot.itemId !== itemId) {
     return;
   }
 

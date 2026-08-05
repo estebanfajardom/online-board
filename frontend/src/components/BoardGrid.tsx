@@ -138,14 +138,14 @@ export function BoardGrid({ slotCount, slots, onReact, onReport }: BoardGridProp
 
 function SlotCountdown({ expiresAt }: { expiresAt: number }) {
   const [secondsRemaining, setSecondsRemaining] = useState(() =>
-    Math.max(0, Math.round((expiresAt - Date.now()) / 1000))
+    Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000))
   );
 
   useEffect(() => {
-    setSecondsRemaining(Math.max(0, Math.round((expiresAt - Date.now()) / 1000)));
+    setSecondsRemaining(Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000)));
 
     const intervalId = window.setInterval(() => {
-      setSecondsRemaining(Math.max(0, Math.round((expiresAt - Date.now()) / 1000)));
+      setSecondsRemaining(Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000)));
     }, 1000);
 
     return () => {

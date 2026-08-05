@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Redis } from "ioredis";
 import { env } from "../config/env.js";
 import type { BoardBroadcaster } from "../board/broadcaster.js";
@@ -6,6 +7,14 @@ import type { QueueService } from "../queue/queueService.js";
 import type { StorageService } from "../storage/storageService.js";
 import type { QueueItem, SlotInstance } from "../types.js";
 import { selectSlotsForRotation } from "./selection.js";
+
+const ROTATION_LOCK_KEY = "rotation:lock";
+const RELEASE_LOCK_SCRIPT = `
+if redis.call("get", KEYS[1]) == ARGV[1] then
+  return redis.call("del", KEYS[1])
+end
+return 0
+`;
 
 export class RotationService {
   private intervalHandle?: NodeJS.Timeout;
@@ -21,7 +30,9 @@ export class RotationService {
   async start() {
     await this.checkSlots();
     this.intervalHandle = setInterval(() => {
-      void this.checkSlots();
+      this.checkSlots().catch((error) => {
+        console.error("Error en el ciclo de rotacion", error);
+      });
     }, env.ROTATION_CHECK_INTERVAL_MS);
   }
 
@@ -32,26 +43,21 @@ export class RotationService {
   }
 
   async checkSlots(now = Date.now()) {
-    const acquired = await this.redis.set("rotation:lock", "1", "PX", env.ROTATION_LOCK_TTL_MS, "NX");
-    if (!acquired) {
-      return;
-    }
-
-    try {
+    await this.withRotationLock(async () => {
       await this.reconcileSlots(now);
-    } finally {
-      await this.redis.del("rotation:lock");
-    }
+    });
   }
 
   async removeFlaggedItem(itemId: string) {
-    const removedSlot = this.boardState.removeSlotByItemId(itemId);
-    if (!removedSlot) {
-      return;
-    }
+    await this.withRotationLock(async () => {
+      const removedSlot = this.boardState.removeSlotByItemId(itemId);
+      if (!removedSlot) {
+        return;
+      }
 
-    await this.storageService.deleteObject(this.extractObjectKey(removedSlot.imageUrl));
-    await this.fillSpecificSlots([removedSlot.slotId], Date.now());
+      await this.storageService.deleteObject(this.extractObjectKey(removedSlot.imageUrl));
+      await this.fillSpecificSlots([removedSlot.slotId], Date.now());
+    });
   }
 
   private async reconcileSlots(now: number) {
@@ -115,5 +121,25 @@ export class RotationService {
   private extractObjectKey(imageUrl: string) {
     const url = new URL(imageUrl);
     return url.pathname.split("/").slice(2).join("/");
+  }
+
+  private async withRotationLock<T>(fn: () => Promise<T>) {
+    const lockToken = randomUUID();
+    const acquired = await this.redis.set(
+      ROTATION_LOCK_KEY,
+      lockToken,
+      "PX",
+      env.ROTATION_LOCK_TTL_MS,
+      "NX"
+    );
+    if (!acquired) {
+      return null;
+    }
+
+    try {
+      return await fn();
+    } finally {
+      await this.redis.eval(RELEASE_LOCK_SCRIPT, 1, ROTATION_LOCK_KEY, lockToken);
+    }
   }
 }

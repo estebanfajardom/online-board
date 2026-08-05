@@ -74,6 +74,20 @@ export class BoardState {
   }
 
   private sortSlots() {
-    this.slots = [...this.slots].sort((left, right) => left.slotId.localeCompare(right.slotId));
+    this.slots = [...this.slots].sort((left, right) => {
+      const leftOrder = this.getSlotOrder(left.slotId);
+      const rightOrder = this.getSlotOrder(right.slotId);
+
+      if (leftOrder !== null && rightOrder !== null && leftOrder !== rightOrder) {
+        return leftOrder - rightOrder;
+      }
+
+      return left.slotId.localeCompare(right.slotId);
+    });
+  }
+
+  private getSlotOrder(slotId: string) {
+    const match = /^slot-(\d+)$/.exec(slotId);
+    return match ? Number.parseInt(match[1], 10) : null;
   }
 }
