@@ -1,0 +1,49 @@
+version: "3.9"
+
+# Infraestructura local para desarrollo. Backend y frontend NO corren acá:
+# se ejecutan con `npm run dev` en la máquina para hot-reload rápido.
+# Ver MEMORY.md §8 para el porqué de esta decisión.
+
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: online-board-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    restart: unless-stopped
+
+  # MinIO = stand-in local con API compatible S3/R2. En producción solo se
+  # cambian endpoint + credenciales para apuntar a Cloudflare R2 real.
+  minio:
+    image: minio/minio:latest
+    container_name: online-board-minio
+    command: server /data --console-address ":9001"
+    ports:
+      - "9000:9000" # API S3-compatible
+      - "9001:9001" # Consola web
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-onlineboard}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-onlineboard123}
+    volumes:
+      - minio-data:/data
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: online-board-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-onlineboard}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-onlineboard123}
+      POSTGRES_DB: ${POSTGRES_DB:-online_board}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    restart: unless-stopped
+
+volumes:
+  redis-data:
+  minio-data:
+  postgres-data:

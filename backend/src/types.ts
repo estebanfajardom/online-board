@@ -1,0 +1,36 @@
+export type QueueItem = {
+  id: string;
+  title: string;
+  description: string;
+  imageUrl: string;
+  uploaderIp: string;
+  isPriority: boolean;
+  createdAt: string;
+};
+
+export type ModerationResult = {
+  approved: boolean;
+  reason?: string;
+};
+
+export type SlotInstance = {
+  slotId: string;
+  itemId: string;
+  title: string;
+  description: string;
+  imageUrl: string;
+  isPriority: boolean;
+  createdAt: string;
+  reactions: {
+    like: number;
+    fire: number;
+  };
+  concurrentViewers: number;
+  flagged: boolean;
+};
+
+export type QueueStatus = {
+  queued: number;
+  dailyCapacity: number;
+  slotsRemainingToday: number;
+};
