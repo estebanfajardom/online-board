@@ -152,10 +152,12 @@ misma interfaz.
 
 ## 9. Reglas de trabajo del proyecto
 
-- **Ramas**: `main` (estable/producción) y `develop` (integración). Todo push nuevo
-  va primero a `develop`, nunca directo a `main`.
-- **Revisión**: CodeRabbit revisa PRs contra `develop`. Antes de mergear cualquier
-  cosa: `/code-review` y `/security-review` obligatorios.
+- **Ramas (actualizado)**: se dejó de usar una rama `develop` permanente. El
+  flujo ahora es `main` (estable) + una rama de feature por cada tanda de
+  trabajo (ej. `feature/nombre-corto`), creada desde `main` y borrada (local y
+  remota) después de mergear vía PR. Nunca commits directos a `main`.
+- **Revisión**: CodeRabbit revisa cada PR contra `main`. Antes de mergear
+  cualquier cosa: `/code-review` y `/security-review` obligatorios.
 - **Pruebas unitarias**: obligatorias para lógica de negocio (scoring de cola,
   cálculo de capacidad diaria, pipeline de compresión, moderación mock, motor de
   rotación).
@@ -185,8 +187,48 @@ misma interfaz.
 - **Responsive**: resolución mínima soportada 1366×768, adaptando hacia arriba
   según el tamaño real de pantalla detectado (layout fluido, tipografía con
   `clamp()`, sin scroll horizontal).
+- **Navegación vertical en el espacio libre a la derecha** (post-MVP v1): con
+  el slot único centrado, queda espacio libre a los lados en pantallas anchas.
+  Se aprovecha con una barra de navegación vertical persistente (no un
+  mosaico ni una landing separada) con secciones: **Inicio** (el tablero
+  actual), **Cómo funciona** (explicación estática de la mecánica), y
+  (agregado en la iteración de cuentas) **Iniciar sesión/Registrarse** o
+  **Mi cuenta/Dashboard** según el estado de sesión.
 
-## 11. Pendientes / próximos temas
+## 11. Sistema de cuentas (agregado post-MVP v1, sin pagos todavía)
+
+- **Registro simple**: nickname + correo + contraseña. Sin verificación de
+  email (no hay servicio de email configurado todavía) — la contraseña sí se
+  hashea (bcrypt), pero no hay reset de contraseña ni 2FA en esta iteración.
+- **Sesión**: token (JWT) guardado en el navegador, enviado en el header
+  `Authorization` en requests protegidos. Nada de cookies/servidor de
+  sesiones por ahora.
+- **Postgres pasa a usarse de verdad** (venía corriendo en Docker Compose sin
+  ningún uso desde el MVP inicial). Se usa Prisma como ORM (consistente con
+  otros proyectos propios). Tablas: `User` (id, nickname único, email único,
+  passwordHash, createdAt) y un registro histórico de subidas (`UploadRecord`
+  o similar: id, userId nullable, título, descripción, reacciones finales,
+  vistas totales, timestamps de subida/expiración).
+- **Las subidas anónimas se mantienen** — loguearse es opcional. Si el
+  usuario está logueado al subir, su imagen queda asociada a su cuenta para
+  que aparezca en su dashboard; si no, sigue funcionando igual que hoy (sin
+  cuenta, sin historial).
+- **Persistencia del historial**: como las imágenes se borran del storage al
+  salir de pantalla (diseño original, ver §5), el historial que se guarda en
+  Postgres es solo metadata (título, descripción, contadores finales), nunca
+  el archivo de la imagen. El registro se escribe en el momento en que el
+  item sale del slot (expira o se elimina por reporte), no antes.
+- **"Vistas totales"**: se define como el conteo acumulado de conexiones
+  (viewers) distintas que estuvieron mirando esa imagen mientras estaba en
+  pantalla — no el pico de espectadores concurrentes (`concurrentViewers`,
+  que ya existía para otro propósito y se mantiene aparte).
+- **Dashboard del usuario**: lista de sus subidas pasadas con título,
+  descripción, reacciones (like/fire) y vistas totales. Sin filtros ni
+  paginación todavía (agregar solo si hace falta).
+- **Explícitamente NO en esta iteración**: pagos, prioridad real, upgrade de
+  cuenta, recuperación de contraseña, verificación de email.
+
+## 12. Pendientes / próximos temas
 
 - Si más adelante se quiere volver a más de un slot simultáneo (más capacidad
   de exhibición), evaluar categorías/canales (§4) primero para evitar el

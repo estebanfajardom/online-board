@@ -16,7 +16,9 @@ const { mockEnv } = vi.hoisted(() => ({
     FREE_UPLOADS_PER_IP_PER_DAY: 10,
     RATE_LIMIT_BYPASS_IPS: [] as string[],
     DAILY_CAPACITY_RESET_TIMEZONE: "America/Bogota",
-    CORS_ORIGIN: undefined
+    CORS_ORIGIN: undefined,
+    JWT_SECRET: "test-secret",
+    JWT_EXPIRES_IN: "7d"
   }
 }));
 
@@ -53,11 +55,18 @@ describe("POST /api/images", () => {
   const broadcaster = { applyViewerCounts: vi.fn(), broadcast: vi.fn() } as unknown as BoardBroadcaster;
   const reportService = { addReport: vi.fn() } as unknown as ReportService;
   const rotationService = { removeFlaggedItem: vi.fn(), checkSlots: vi.fn() } as unknown as RotationService;
+  const authService = {
+    verifyTokenOrNull: vi.fn()
+  } as any;
+  const uploadHistoryService = {
+    listUserUploads: vi.fn()
+  } as any;
 
   beforeEach(() => {
     vi.clearAllMocks();
     mockEnv.RATE_LIMIT_BYPASS_IPS = [];
     redis.get.mockResolvedValue("0");
+    authService.verifyTokenOrNull.mockReturnValue(null);
   });
 
   function buildApp() {
@@ -69,7 +78,9 @@ describe("POST /api/images", () => {
       boardState,
       broadcaster,
       reportService,
-      rotationService
+      rotationService,
+      authService,
+      uploadHistoryService
     });
   }
 
@@ -140,5 +151,27 @@ describe("POST /api/images", () => {
     expect(redis.get).not.toHaveBeenCalled();
     expect(redis.multi).not.toHaveBeenCalled();
     expect(rotationService.checkSlots).toHaveBeenCalledTimes(1);
+  });
+
+  it("asocia userId cuando el token es valido", async () => {
+    authService.verifyTokenOrNull.mockReturnValue("user-1");
+    const app = buildApp();
+
+    const response = await request(app)
+      .post("/api/images")
+      .set("Authorization", "Bearer jwt-valido")
+      .field("title", "Demo")
+      .field("description", "Desc")
+      .attach("image", Buffer.from("abc"), {
+        filename: "demo.jpg",
+        contentType: "image/jpeg"
+      });
+
+    expect(response.status).toBe(201);
+    expect(queueService.enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: "user-1"
+      })
+    );
   });
 });

@@ -16,6 +16,7 @@ vi.mock("../src/config/env.js", () => ({
 function buildQueueItem(id: string, isPriority: boolean): QueueItem {
   return {
     id,
+    userId: null,
     title: id,
     description: id,
     imageUrl: `http://localhost/board/${id}.jpg`,
@@ -25,10 +26,17 @@ function buildQueueItem(id: string, isPriority: boolean): QueueItem {
   };
 }
 
-function buildSlot(slotId: string, itemId: string, expiresAt: number, isPriority = false): SlotInstance {
+function buildSlot(
+  slotId: string,
+  itemId: string,
+  expiresAt: number,
+  isPriority = false,
+  userId: string | null = null
+): SlotInstance {
   return {
     slotId,
     itemId,
+    userId,
     title: itemId,
     description: itemId,
     imageUrl: `http://localhost/board/${itemId}.jpg`,
@@ -36,6 +44,7 @@ function buildSlot(slotId: string, itemId: string, expiresAt: number, isPriority
     createdAt: "2026-08-05T00:00:00.000Z",
     expiresAt,
     reactions: { like: 0, fire: 0 },
+    totalViews: 0,
     concurrentViewers: 0,
     flagged: false
   };
@@ -75,6 +84,10 @@ describe("RotationService", () => {
     broadcast: vi.fn()
   } as any;
 
+  const uploadHistoryService = {
+    recordCompletedUpload: vi.fn()
+  } as any;
+
   let boardState: BoardState;
   let rotationService: RotationService;
 
@@ -83,13 +96,22 @@ describe("RotationService", () => {
     lockValue = null;
     queueService.consumeItems.mockResolvedValue(undefined);
     queueService.getStatus.mockResolvedValue({ queued: 0, dailyCapacity: 10, slotsRemainingToday: 8 });
+    storageService.deleteObject.mockResolvedValue(undefined);
+    uploadHistoryService.recordCompletedUpload.mockResolvedValue(undefined);
     boardState = new BoardState();
-    rotationService = new RotationService(redis, queueService, storageService, boardState, broadcaster);
+    rotationService = new RotationService(
+      redis,
+      queueService,
+      storageService,
+      boardState,
+      broadcaster,
+      uploadHistoryService
+    );
   });
 
   it("expira solo el slot vencido y rellena ese hueco", async () => {
     boardState.setSlots([
-      buildSlot("slot-1", "active-1", 1000),
+      buildSlot("slot-1", "active-1", 1000, false, "user-1"),
       buildSlot("slot-2", "active-2", 9000)
     ]);
     queueService.getQueueItems.mockResolvedValue([buildQueueItem("next-free", false)]);
@@ -101,6 +123,10 @@ describe("RotationService", () => {
     expect(boardState.getSlotById("slot-1")?.itemId).toBe("next-free");
     expect(boardState.getSlotById("slot-2")?.itemId).toBe("active-2");
     expect(boardState.getSlotById("slot-2")?.expiresAt).toBe(9000);
+    expect(uploadHistoryService.recordCompletedUpload).toHaveBeenCalledWith(
+      expect.objectContaining({ itemId: "active-1" }),
+      new Date(2000)
+    );
   });
 
   it("rellena un slot vacio apenas aparece algo en cola", async () => {
@@ -162,6 +188,7 @@ describe("RotationService", () => {
 
   it("removeFlaggedItem respeta el mismo lock que el ciclo de rotacion", async () => {
     boardState.setSlots([buildSlot("slot-1", "flagged", 1000)]);
+    queueService.getQueueItems.mockResolvedValue([buildQueueItem("queued-priority", true)]);
 
     let resolveDelete: (() => void) | undefined;
     storageService.deleteObject.mockImplementation(
@@ -186,5 +213,58 @@ describe("RotationService", () => {
     expect(queueService.getQueueItems).toHaveBeenCalledTimes(1);
     expect(queueService.consumeItems).toHaveBeenCalledTimes(1);
     expect(boardState.getSlotById("slot-1")?.itemId).toBe("queued-priority");
+  });
+
+  it("continua reconciliando si falla la persistencia de historial de un slot", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    boardState.setSlots([
+      buildSlot("slot-1", "expired-user", 1000, false, "user-1"),
+      buildSlot("slot-2", "expired-free", 1000)
+    ]);
+    queueService.getQueueItems.mockResolvedValue([
+      buildQueueItem("replacement-1", false),
+      buildQueueItem("replacement-2", false)
+    ]);
+    uploadHistoryService.recordCompletedUpload.mockRejectedValueOnce(new Error("db down"));
+
+    await rotationService.checkSlots(2000);
+
+    expect(consoleError).toHaveBeenCalledWith(
+      "No se pudo persistir el historial del slot removido",
+      expect.objectContaining({ itemId: "expired-user", slotId: "slot-1", error: expect.any(Error) })
+    );
+    expect(storageService.deleteObject).toHaveBeenCalledWith("expired-user.jpg");
+    expect(storageService.deleteObject).toHaveBeenCalledWith("expired-free.jpg");
+    expect(queueService.consumeItems).toHaveBeenCalledWith([
+      buildQueueItem("replacement-1", false),
+      buildQueueItem("replacement-2", false)
+    ]);
+    expect(boardState.getSlotById("slot-1")?.itemId).toBe("replacement-1");
+    expect(boardState.getSlotById("slot-2")?.itemId).toBe("replacement-2");
+
+    consoleError.mockRestore();
+  });
+
+  it("continua reconciliando si falla el borrado de storage de un slot", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    boardState.setSlots([
+      buildSlot("slot-1", "expired-storage", 1000),
+      buildSlot("slot-2", "expired-next", 1000)
+    ]);
+    queueService.getQueueItems.mockResolvedValue([buildQueueItem("replacement", false)]);
+    storageService.deleteObject.mockRejectedValueOnce(new Error("s3 down"));
+
+    await rotationService.checkSlots(2000);
+
+    expect(consoleError).toHaveBeenCalledWith(
+      "No se pudo borrar la imagen del slot removido",
+      expect.objectContaining({ itemId: "expired-storage", slotId: "slot-1", error: expect.any(Error) })
+    );
+    expect(storageService.deleteObject).toHaveBeenCalledWith("expired-storage.jpg");
+    expect(storageService.deleteObject).toHaveBeenCalledWith("expired-next.jpg");
+    expect(queueService.consumeItems).toHaveBeenCalledWith([buildQueueItem("replacement", false)]);
+    expect(boardState.getSlotById("slot-1")?.itemId).toBe("replacement");
+
+    consoleError.mockRestore();
   });
 });

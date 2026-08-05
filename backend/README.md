@@ -7,6 +7,7 @@ API REST + Socket.IO del MVP de Online Board.
 - Node.js 20+
 - Redis, MinIO y Postgres levantados con el `docker-compose.yml` de la raiz
 - Copiar la raiz `.env.example` a `backend/.env`
+- Correr `npx prisma migrate deploy` dentro de `backend/` para crear las tablas de cuentas e historial
 
 ## Variables usadas
 
@@ -14,6 +15,7 @@ El backend lee estas variables desde `backend/.env`:
 
 - `PORT`
 - `REDIS_URL`
+- `DATABASE_URL`
 - `S3_ENDPOINT`
 - `S3_REGION`
 - `S3_ACCESS_KEY_ID`
@@ -33,6 +35,8 @@ El backend lee estas variables desde `backend/.env`:
 - `ROTATION_LOCK_TTL_MS`
 - `CORS_ORIGIN` (opcional)
   En `production` pasa a ser obligatorio.
+- `JWT_SECRET`
+- `JWT_EXPIRES_IN`
 
 ## Scripts
 
@@ -40,6 +44,8 @@ El backend lee estas variables desde `backend/.env`:
 - `npm run build`: compila TypeScript
 - `npm start`: ejecuta la build compilada
 - `npm test`: corre Vitest
+- `npm run prisma:generate`: genera el cliente de Prisma
+- `npm run prisma:migrate`: crea/aplica la migracion local en desarrollo
 
 ## Notas del MVP
 
@@ -48,3 +54,5 @@ El backend lee estas variables desde `backend/.env`:
 - Cada slot rota de forma independiente con `expiresAt` propio; un loop corto revisa expiraciones y rellena slots vacios apenas hay cola.
 - Si `NODE_ENV=production`, el backend exige `CORS_ORIGIN` antes de arrancar.
 - La moderacion real no existe todavia; `MODERATION_PROVIDER=mock` habilita el flujo simulado pedido en `MEMORY.md`.
+- Prisma usa el Postgres del `docker-compose.yml` para `User` y `UploadRecord`.
+- Las subidas pueden seguir siendo anonimas; si llega un `Authorization: Bearer <token>` valido en `POST /api/images`, el upload queda asociado a la cuenta para que luego aparezca en `GET /api/me/uploads`.

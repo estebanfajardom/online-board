@@ -10,6 +10,7 @@ function buildSlot() {
   return {
     slotId: "slot-1",
     itemId: "item-1",
+    userId: null,
     title: "Uno",
     description: "Descripcion",
     imageUrl: "http://localhost/image.jpg",
@@ -17,6 +18,7 @@ function buildSlot() {
     createdAt: "2026-08-05T00:00:00.000Z",
     expiresAt: Date.now() + 60000,
     reactions: { like: 0, fire: 0 },
+    totalViews: 0,
     concurrentViewers: 1,
     flagged: false
   };

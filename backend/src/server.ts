@@ -1,10 +1,14 @@
 import { createServer } from "node:http";
 import { Server as SocketIOServer } from "socket.io";
+import { AuthService } from "./auth/authService.js";
 import { createApp } from "./app.js";
 import { BoardBroadcaster } from "./board/broadcaster.js";
 import { BoardState } from "./board/boardState.js";
 import { env } from "./config/env.js";
+import { prisma } from "./db/prisma.js";
+import { UploadHistoryService } from "./history/uploadHistoryService.js";
 import { createModerationProvider } from "./moderation/index.js";
+import { createPrismaUserRepository } from "./prisma/userRepository.js";
 import { redis } from "./redis/client.js";
 import { QueueService } from "./queue/queueService.js";
 import { handleReactionAdd } from "./reactions/handleReactionAdd.js";
@@ -28,6 +32,8 @@ async function bootstrap() {
   const moderationProvider = createModerationProvider();
   const reportService = new ReportService(redis);
   const reactionService = new ReactionService(redis);
+  const authService = new AuthService(createPrismaUserRepository(prisma));
+  const uploadHistoryService = new UploadHistoryService(prisma);
   let broadcaster!: BoardBroadcaster;
   let rotationService!: RotationService;
 
@@ -42,6 +48,8 @@ async function bootstrap() {
         return broadcaster;
       },
       reportService,
+      authService,
+      uploadHistoryService,
       get rotationService() {
         return rotationService;
       }
@@ -54,7 +62,14 @@ async function bootstrap() {
   });
 
   broadcaster = new BoardBroadcaster(io, boardState);
-  rotationService = new RotationService(redis, queueService, storageService, boardState, broadcaster);
+  rotationService = new RotationService(
+    redis,
+    queueService,
+    storageService,
+    boardState,
+    broadcaster,
+    uploadHistoryService
+  );
 
   io.on("connection", async (socket) => {
     broadcaster.syncSocketRooms(socket);

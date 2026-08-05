@@ -1,0 +1,32 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String         @id @default(cuid())
+  nickname     String         @unique
+  email        String         @unique
+  passwordHash String
+  createdAt    DateTime       @default(now())
+  uploads      UploadRecord[]
+}
+
+model UploadRecord {
+  id          String   @id @default(cuid())
+  userId      String?
+  title       String
+  description String
+  likes       Int
+  fire        Int
+  totalViews  Int
+  uploadedAt  DateTime
+  removedAt   DateTime
+  user        User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, uploadedAt(sort: Desc)])
+}
