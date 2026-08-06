@@ -10,21 +10,37 @@ export function DashboardPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
+
     if (!token) {
+      setLoading(false);
       return;
     }
 
+    setLoading(true);
     fetchMyUploads(token)
       .then((payload) => {
+        if (cancelled) {
+          return;
+        }
         setUploads(payload.uploads);
         setError(null);
       })
       .catch((nextError) => {
+        if (cancelled) {
+          return;
+        }
         setError(nextError instanceof Error ? nextError.message : "No se pudo cargar tu historial.");
       })
       .finally(() => {
-        setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       });
+
+    return () => {
+      cancelled = true;
+    };
   }, [token]);
 
   return (

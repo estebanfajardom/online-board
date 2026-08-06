@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthProvider } from "../auth/AuthContext";
 import { UploadForm } from "./UploadForm";
@@ -61,6 +61,8 @@ describe("UploadForm", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /enviar al tablero/i }));
 
-    expect(uploadImage).toHaveBeenCalledWith(expect.any(FormData), "jwt-demo");
+    await waitFor(() => {
+      expect(uploadImage).toHaveBeenCalledWith(expect.any(FormData), "jwt-demo");
+    });
   });
 });

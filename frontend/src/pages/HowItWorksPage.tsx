@@ -1,13 +1,6 @@
-const DEFAULT_SLOT_DURATION_SECONDS = 40;
-
-function getSlotDurationSeconds() {
-  const value = Number(import.meta.env.VITE_SLOT_DURATION_SECONDS ?? DEFAULT_SLOT_DURATION_SECONDS);
-  return Number.isFinite(value) && value > 0 ? value : DEFAULT_SLOT_DURATION_SECONDS;
-}
+import { SLOT_DURATION_SECONDS } from "../api";
 
 export function HowItWorksPage() {
-  const slotDurationSeconds = getSlotDurationSeconds();
-
   return (
     <main className="min-h-screen px-[clamp(1rem,2vw,2rem)] pb-28 pt-8 lg:pb-10">
       <section className="mx-auto max-w-5xl rounded-[2rem] border border-white/10 bg-[#0b0f15] p-6 shadow-[0_30px_80px_rgba(0,0,0,0.45)] md:p-8">
@@ -20,7 +13,7 @@ export function HowItWorksPage() {
           </p>
           <p>
             Cada imagen aprobada entra a la cola publica y, cuando le toca, se muestra en el slot unico durante{" "}
-            <strong className="text-white">{slotDurationSeconds} segundos</strong> con actualizacion en vivo para todos los visitantes.
+            <strong className="text-white">{SLOT_DURATION_SECONDS} segundos</strong> con actualizacion en vivo para todos los visitantes.
           </p>
           <p>
             Antes de entrar a la cola, la imagen pasa por moderacion automatica del MVP. Tambien hay un limite de

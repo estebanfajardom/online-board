@@ -27,6 +27,9 @@ const reportImage = vi.fn();
 const uploadImage = vi.fn();
 
 vi.mock("./api", () => ({
+  SLOT_COUNT: 1,
+  SLOT_DURATION_SECONDS: 40,
+  WS_URL: "http://localhost:4000",
   fetchBoardState: (...args: unknown[]) => fetchBoardState(...args),
   fetchMyUploads: (...args: unknown[]) => fetchMyUploads(...args),
   loginUser: (...args: unknown[]) => loginUser(...args),
@@ -69,17 +72,25 @@ describe("App routing", () => {
   });
 
   it("abre el modal flotante y mantiene la validacion del formulario", async () => {
+    const user = userEvent.setup();
     renderWithProviders(<App />);
 
     await waitFor(() => expect(fetchBoardState).toHaveBeenCalled());
 
-    fireEvent.click(screen.getAllByRole("button", { name: /abrir modal de upload/i })[0]);
+    const openButton = screen.getAllByRole("button", { name: /abrir modal de upload/i })[0];
+    await user.click(openButton);
 
-    expect(screen.getByRole("dialog", { name: /modal de upload/i })).toBeInTheDocument();
+    const dialog = screen.getByRole("dialog", { name: /modal de upload/i });
+    expect(dialog).toBeInTheDocument();
+    expect(dialog).toHaveFocus();
 
     fireEvent.click(screen.getByRole("button", { name: /enviar al tablero/i }));
 
     expect(await screen.findByText(/titulo y descripcion son obligatorios/i)).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: /modal de upload/i })).not.toBeInTheDocument());
+    expect(openButton).toHaveFocus();
   });
 
   it("muestra el mensaje cuando llega reaction:error por socket", async () => {

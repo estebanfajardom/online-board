@@ -46,6 +46,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 - El frontend valida la sesion persistida antes de aceptarla, protege rutas con usuario y token, y muestra en login el mensaje de exito posterior al registro.
 - El historial de uploads ahora devuelve solo los campos consumidos por el dashboard, evitando exponer columnas internas nuevas por accidente.
 - El copy de `Como funciona` toma la duracion del slot desde `VITE_SLOT_DURATION_SECONDS` en vez de hardcodear el valor.
+- El frontend ahora anuncia mensajes de login para lectores de pantalla, devuelve el foco al boton que abrio el modal de upload y endurece `localStorage`/fetch JSON para no romperse ante storage bloqueado o respuestas no JSON.
+- El sidebar desktop y sus offsets ahora comparten una sola variable CSS para el ancho, evitando desincronias entre navegacion y contenido.
+- El login del backend ahora ejecuta `bcrypt.compare` tambien cuando el email no existe, reduciendo la enumeracion de usuarios por timing.
 
 ### Added (dev tooling)
 - `RATE_LIMIT_BYPASS_IPS`: lista de IPs exentas del límite diario de uploads, solo para pruebas locales (dejar vacío en producción).

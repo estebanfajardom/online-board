@@ -13,6 +13,7 @@ Cliente React + Vite del MVP de Online Board.
 - `VITE_API_URL`
 - `VITE_WS_URL`
 - `VITE_SLOT_COUNT`
+- `VITE_SLOT_DURATION_SECONDS`
 - `VITE_MAX_UPLOAD_SIZE_MB`
 
 ## Scripts

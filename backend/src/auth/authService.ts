@@ -4,6 +4,8 @@ import { env } from "../config/env.js";
 import { AuthConflictError, AuthInvalidCredentialsError } from "./errors.js";
 import type { LoginInput, RegisterInput } from "./schemas.js";
 
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync("online-board-dummy-password", 10);
+
 export type AuthUser = {
   id: string;
   nickname: string;
@@ -71,12 +73,10 @@ export class AuthService {
     const email = input.email.trim().toLowerCase();
     const user = await this.userRepository.findByEmail(email);
 
-    if (!user) {
-      throw new AuthInvalidCredentialsError();
-    }
+    const passwordHash = user?.passwordHash ?? DUMMY_PASSWORD_HASH;
+    const passwordMatches = await bcrypt.compare(input.password, passwordHash);
 
-    const passwordMatches = await bcrypt.compare(input.password, user.passwordHash);
-    if (!passwordMatches) {
+    if (!user || !passwordMatches) {
       throw new AuthInvalidCredentialsError();
     }
 

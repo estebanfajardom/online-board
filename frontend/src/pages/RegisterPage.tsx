@@ -38,6 +38,9 @@ export function RegisterPage() {
           <label className="grid gap-2 text-sm text-white/75">
             Nickname
             <input
+              name="nickname"
+              autoComplete="username"
+              required
               value={nickname}
               onChange={(event) => setNickname(event.target.value)}
               className="rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-white outline-none focus:border-cyan-400/70"
@@ -46,6 +49,10 @@ export function RegisterPage() {
           <label className="grid gap-2 text-sm text-white/75">
             Email
             <input
+              type="email"
+              name="email"
+              autoComplete="email"
+              required
               value={email}
               onChange={(event) => setEmail(event.target.value)}
               className="rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-white outline-none focus:border-cyan-400/70"
@@ -55,6 +62,9 @@ export function RegisterPage() {
             Password
             <input
               type="password"
+              name="password"
+              autoComplete="new-password"
+              required
               value={password}
               onChange={(event) => setPassword(event.target.value)}
               className="rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-white outline-none focus:border-cyan-400/70"

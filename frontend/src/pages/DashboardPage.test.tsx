@@ -54,4 +54,18 @@ describe("DashboardPage", () => {
     const row = screen.getByRole("row", { name: /Mi promo/i });
     expect(within(row).getByText("11")).toBeInTheDocument();
   });
+
+  it("sale del loading si se renderiza sin token", async () => {
+    window.localStorage.clear();
+
+    renderWithProviders(
+      <Routes>
+        <Route path="/mi-cuenta" element={<DashboardPage />} />
+      </Routes>,
+      ["/mi-cuenta"]
+    );
+
+    await waitFor(() => expect(screen.queryByText(/cargando historial/i)).not.toBeInTheDocument());
+    expect(fetchMyUploads).not.toHaveBeenCalled();
+  });
 });

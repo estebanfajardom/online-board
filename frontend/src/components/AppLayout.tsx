@@ -1,8 +1,6 @@
 import { NavLink, Outlet } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 
-const desktopNavWidth = "18rem";
-
 function navClassName(isActive: boolean) {
   return `rounded-2xl px-4 py-3 text-sm transition ${
     isActive
@@ -16,23 +14,20 @@ export function AppLayout() {
 
   return (
     <div className="min-h-screen bg-[#050608] text-white">
-      <div className="lg:pr-[18rem]">
+      <div className="lg:pr-[var(--desktop-sidebar-width)]">
         <Outlet />
       </div>
 
-      <aside
-        className="fixed right-0 top-0 hidden h-screen border-l border-white/10 bg-[#0b0f15]/96 p-6 backdrop-blur-xl lg:flex lg:w-[18rem] lg:flex-col"
-        style={{ width: desktopNavWidth }}
-      >
+      <aside className="fixed right-0 top-0 hidden h-screen border-l border-white/10 bg-[#0b0f15]/96 p-6 backdrop-blur-xl lg:flex lg:w-[var(--desktop-sidebar-width)] lg:flex-col">
         <div>
           <p className="text-[0.68rem] uppercase tracking-[0.34em] text-cyan-300/75">Online Board</p>
-          <h1 className="mt-3 text-2xl font-semibold text-white">Navegacion</h1>
+          <h2 className="mt-3 text-2xl font-semibold text-white">Navegacion</h2>
           <p className="mt-2 text-sm leading-6 text-white/55">
             Un solo slot dominante, cuentas opcionales e historial personal.
           </p>
         </div>
 
-        <nav className="mt-8 grid gap-3">
+        <nav aria-label="Navegacion principal" className="mt-8 grid gap-3">
           <NavLink to="/" end className={({ isActive }) => navClassName(isActive)}>
             Inicio
           </NavLink>
@@ -79,7 +74,10 @@ export function AppLayout() {
         </div>
       </aside>
 
-      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[#0b0f15]/96 px-4 py-3 backdrop-blur-xl lg:hidden">
+      <nav
+        aria-label="Navegacion movil"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[#0b0f15]/96 px-4 py-3 backdrop-blur-xl lg:hidden"
+      >
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-2">
           <NavLink to="/" end className={({ isActive }) => navClassName(isActive)}>
             Inicio

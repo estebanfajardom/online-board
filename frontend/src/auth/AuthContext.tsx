@@ -20,20 +20,20 @@ type AuthContextValue = {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 function readStoredSession(): StoredSession | null {
-  const rawValue = window.localStorage.getItem(STORAGE_KEY);
-  if (!rawValue) {
-    return null;
-  }
-
   try {
+    const rawValue = window.localStorage.getItem(STORAGE_KEY);
+    if (!rawValue) {
+      return null;
+    }
+
     const parsed = JSON.parse(rawValue);
     if (isStoredSession(parsed)) {
       return parsed;
     }
-    window.localStorage.removeItem(STORAGE_KEY);
+    safeRemoveStoredSession();
     return null;
   } catch {
-    window.localStorage.removeItem(STORAGE_KEY);
+    safeRemoveStoredSession();
     return null;
   }
 }
@@ -70,11 +70,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!session) {
-      window.localStorage.removeItem(STORAGE_KEY);
+      safeRemoveStoredSession();
       return;
     }
 
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
+    safePersistStoredSession(session);
   }, [session]);
 
   const value = useMemo<AuthContextValue>(
@@ -96,6 +96,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+function safePersistStoredSession(session: StoredSession) {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
+  } catch {
+    // Si storage esta bloqueado o lleno, seguimos sin persistir.
+  }
+}
+
+function safeRemoveStoredSession() {
+  try {
+    window.localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // Si storage falla, degradamos en silencio para no romper la app.
+  }
 }
 
 export function useAuth() {

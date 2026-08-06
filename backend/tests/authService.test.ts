@@ -126,6 +126,36 @@ describe("AuthService", () => {
     expect(repository.findByEmail).toHaveBeenCalledWith("parce@example.com");
   });
 
+  it("ejecuta bcrypt.compare tanto para usuario inexistente como para password incorrecta", async () => {
+    const compareSpy = vi.spyOn(bcrypt, "compare");
+    const serviceWithoutUser = new AuthService(
+      buildRepository({
+        findByEmail: vi.fn().mockResolvedValue(null)
+      }) as any
+    );
+    const serviceWithWrongPassword = new AuthService(
+      buildRepository({
+        findByEmail: vi.fn().mockResolvedValue({
+          id: "user-1",
+          nickname: "parce",
+          email: "parce@example.com",
+          passwordHash: await bcrypt.hash("correcta", 10),
+          createdAt: new Date("2026-08-05T00:00:00.000Z")
+        })
+      }) as any
+    );
+
+    await expect(serviceWithoutUser.login({ email: "missing@example.com", password: "mala" })).rejects.toBeInstanceOf(
+      AuthInvalidCredentialsError
+    );
+    await expect(
+      serviceWithWrongPassword.login({ email: "parce@example.com", password: "mala" })
+    ).rejects.toBeInstanceOf(AuthInvalidCredentialsError);
+
+    expect(compareSpy).toHaveBeenCalledTimes(2);
+    compareSpy.mockRestore();
+  });
+
   it("verifica tokens validos y rechaza tokens expirados o firmados con otro secreto", () => {
     const service = new AuthService(buildRepository() as any);
     const token = service.signToken("user-1");

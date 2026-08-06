@@ -10,6 +10,7 @@ const loginUser = vi.fn();
 const registerUser = vi.fn();
 
 vi.mock("../api", () => ({
+  SLOT_DURATION_SECONDS: 40,
   loginUser: (...args: unknown[]) => loginUser(...args),
   registerUser: (...args: unknown[]) => registerUser(...args)
 }));
@@ -124,5 +125,34 @@ describe("Auth pages", () => {
     fireEvent.click(screen.getByRole("button", { name: /entrar/i }));
 
     expect(await screen.findByText("Credenciales invalidas.")).toBeInTheDocument();
+  });
+
+  it("degrada sin romperse si localStorage falla", async () => {
+    const getItemSpy = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new DOMException("blocked", "SecurityError");
+    });
+    const setItemSpy = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("quota", "QuotaExceededError");
+    });
+    loginUser.mockResolvedValue({
+      token: "jwt-demo",
+      user: {
+        id: "user-1",
+        nickname: "parce",
+        email: "parce@example.com",
+        createdAt: "2026-08-05T00:00:00.000Z"
+      }
+    });
+
+    renderAuthRoutes(["/login"]);
+
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: "parce@example.com" } });
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: "supersegura" } });
+    fireEvent.click(screen.getByRole("button", { name: /entrar/i }));
+
+    await waitFor(() => expect(screen.getByText("Dashboard mock")).toBeInTheDocument());
+
+    getItemSpy.mockRestore();
+    setItemSpy.mockRestore();
   });
 });

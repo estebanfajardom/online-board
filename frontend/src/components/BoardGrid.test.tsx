@@ -1,12 +1,13 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BoardGrid } from "./BoardGrid";
+import type { Slot } from "../types";
 
 afterEach(() => {
   cleanup();
 });
 
-function buildSlot() {
+function buildSlot(): Slot {
   return {
     slotId: "slot-1",
     itemId: "item-1",

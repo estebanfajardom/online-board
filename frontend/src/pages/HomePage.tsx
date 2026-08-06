@@ -1,13 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { io, type Socket } from "socket.io-client";
-import { fetchBoardState, reportImage } from "../api";
+import { fetchBoardState, reportImage, SLOT_COUNT, WS_URL } from "../api";
 import { useAuth } from "../auth/AuthContext";
 import { BoardGrid } from "../components/BoardGrid";
 import { UploadForm } from "../components/UploadForm";
 import type { BoardState } from "../types";
-
-const WS_URL = import.meta.env.VITE_WS_URL ?? "http://localhost:4000";
-const SLOT_COUNT = Number(import.meta.env.VITE_SLOT_COUNT ?? 1);
 
 const emptyBoardState: BoardState = {
   slots: [],
@@ -26,6 +23,9 @@ export function HomePage() {
   const [error, setError] = useState<string | null>(null);
   const [reactionError, setReactionError] = useState<string | null>(null);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
+  const openUploadButtonRef = useRef<HTMLButtonElement | null>(null);
+  const modalContainerRef = useRef<HTMLDivElement | null>(null);
+  const shouldRestoreFocusRef = useRef(false);
 
   async function refreshBoard() {
     try {
@@ -78,6 +78,19 @@ export function HomePage() {
   }, [isUploadOpen]);
 
   useEffect(() => {
+    if (isUploadOpen) {
+      shouldRestoreFocusRef.current = true;
+      modalContainerRef.current?.focus();
+      return;
+    }
+
+    if (shouldRestoreFocusRef.current) {
+      openUploadButtonRef.current?.focus();
+      shouldRestoreFocusRef.current = false;
+    }
+  }, [isUploadOpen]);
+
+  useEffect(() => {
     if (!reactionError) {
       return;
     }
@@ -106,10 +119,14 @@ export function HomePage() {
     socket?.emit("reaction:add", { slotId, type });
   }
 
+  function closeUploadModal() {
+    setIsUploadOpen(false);
+  }
+
   return (
     <>
       <main className="relative min-h-screen overflow-x-hidden px-[clamp(1rem,2vw,2rem)] pb-28 pt-[clamp(4.5rem,7vw,6rem)] lg:pb-8">
-        <header className="pointer-events-none fixed left-0 right-0 top-0 z-20 px-[clamp(1rem,2vw,2rem)] pt-4 lg:right-[18rem]">
+        <header className="pointer-events-none fixed left-0 right-0 top-0 z-20 px-[clamp(1rem,2vw,2rem)] pt-4 lg:right-[var(--desktop-sidebar-width)]">
           <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-4 rounded-full border border-white/10 bg-black/45 px-4 py-3 text-[0.7rem] uppercase tracking-[0.28em] text-white/65 shadow-[0_14px_40px_rgba(0,0,0,0.35)] backdrop-blur-xl">
             <div className="flex min-w-0 items-center gap-3">
               <span className="h-2 w-2 rounded-full bg-cyan-300 shadow-[0_0_16px_rgba(34,211,238,0.9)]" />
@@ -152,27 +169,30 @@ export function HomePage() {
       </main>
 
       <button
+        ref={openUploadButtonRef}
         type="button"
         aria-label="Abrir modal de upload"
         onClick={() => setIsUploadOpen(true)}
-        className="fixed bottom-24 right-6 z-30 flex h-16 w-16 items-center justify-center rounded-full border border-cyan-300/20 bg-cyan-400 text-[2rem] font-light text-slate-950 shadow-[0_20px_50px_rgba(34,211,238,0.35)] transition hover:scale-[1.03] hover:bg-cyan-300 lg:bottom-6 lg:right-[calc(18rem+1.5rem)]"
+        className="fixed bottom-24 right-6 z-30 flex h-16 w-16 items-center justify-center rounded-full border border-cyan-300/20 bg-cyan-400 text-[2rem] font-light text-slate-950 shadow-[0_20px_50px_rgba(34,211,238,0.35)] transition hover:scale-[1.03] hover:bg-cyan-300 lg:bottom-6 lg:right-[calc(var(--desktop-sidebar-width)+1.5rem)]"
       >
         +
       </button>
 
       {isUploadOpen ? (
         <div
-          className="fixed inset-0 z-40 flex items-center justify-center bg-black/72 px-4 py-8 backdrop-blur-md lg:right-[18rem]"
-          onClick={() => setIsUploadOpen(false)}
+          className="fixed inset-0 z-40 flex items-center justify-center bg-black/72 px-4 py-8 backdrop-blur-md lg:right-[var(--desktop-sidebar-width)]"
+          onClick={closeUploadModal}
         >
           <div
+            ref={modalContainerRef}
             className="w-full max-w-2xl"
             onClick={(event) => event.stopPropagation()}
             role="dialog"
             aria-modal="true"
             aria-label="Modal de upload"
+            tabIndex={-1}
           >
-            <UploadForm onUploaded={refreshBoard} onClose={() => setIsUploadOpen(false)} />
+            <UploadForm onUploaded={refreshBoard} onClose={closeUploadModal} />
           </div>
         </div>
       ) : null}
