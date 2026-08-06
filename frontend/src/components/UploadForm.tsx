@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useAuth } from "../auth/AuthContext";
 import { uploadImage } from "../api";
 
 type UploadFormProps = {
@@ -9,6 +10,7 @@ type UploadFormProps = {
 const maxUploadSizeMb = Number(import.meta.env.VITE_MAX_UPLOAD_SIZE_MB ?? 5);
 
 export function UploadForm({ onUploaded, onClose }: UploadFormProps) {
+  const { token } = useAuth();
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -50,7 +52,7 @@ export function UploadForm({ onUploaded, onClose }: UploadFormProps) {
 
     try {
       setSubmitting(true);
-      await uploadImage(formData);
+      await uploadImage(formData, token ?? undefined);
       setSuccess("Imagen enviada a la cola.");
       setTitle("");
       setDescription("");
@@ -85,7 +87,7 @@ export function UploadForm({ onUploaded, onClose }: UploadFormProps) {
         <p className="text-[0.68rem] uppercase tracking-[0.32em] text-cyan-300/80">Upload Console</p>
         <h2 className="mt-2 text-[clamp(1.6rem,2.2vw,2.2rem)] font-semibold text-white">Sube tu imagen</h2>
         <p className="mt-2 text-sm text-white/60">
-          Sin registro, con cola publica y moderacion mock para el MVP local.
+          Sin registro si quieres, o asociada a tu cuenta para guardar historial.
         </p>
       </div>
 

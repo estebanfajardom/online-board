@@ -41,6 +41,17 @@ export class BoardState {
     );
   }
 
+  incrementTotalViews(itemId: string) {
+    this.slots = this.slots.map((slot) =>
+      slot.itemId === itemId
+        ? {
+            ...slot,
+            totalViews: slot.totalViews + 1
+          }
+        : slot
+    );
+  }
+
   flagSlotByItemId(itemId: string) {
     this.slots = this.slots.map((slot) =>
       slot.itemId === itemId ? { ...slot, flagged: true } : slot

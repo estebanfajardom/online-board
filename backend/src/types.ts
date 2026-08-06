@@ -1,5 +1,6 @@
 export type QueueItem = {
   id: string;
+  userId?: string | null;
   title: string;
   description: string;
   imageUrl: string;
@@ -16,6 +17,7 @@ export type ModerationResult = {
 export type SlotInstance = {
   slotId: string;
   itemId: string;
+  userId?: string | null;
   title: string;
   description: string;
   imageUrl: string;
@@ -26,6 +28,7 @@ export type SlotInstance = {
     like: number;
     fire: number;
   };
+  totalViews: number;
   concurrentViewers: number;
   flagged: boolean;
 };

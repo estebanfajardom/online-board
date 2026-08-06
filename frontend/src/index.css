@@ -3,6 +3,7 @@
 @tailwind utilities;
 
 :root {
+  --desktop-sidebar-width: 18rem;
   color: rgba(241, 245, 249, 0.92);
   background:
     radial-gradient(circle at top, rgba(34, 211, 238, 0.12), transparent 30%),

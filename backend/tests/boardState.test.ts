@@ -6,6 +6,7 @@ function buildSlot(slotId: string): SlotInstance {
   return {
     slotId,
     itemId: slotId,
+    userId: null,
     title: slotId,
     description: slotId,
     imageUrl: `http://localhost/${slotId}.jpg`,
@@ -13,6 +14,7 @@ function buildSlot(slotId: string): SlotInstance {
     createdAt: "2026-08-05T00:00:00.000Z",
     expiresAt: Date.now() + 10000,
     reactions: { like: 0, fire: 0 },
+    totalViews: 0,
     concurrentViewers: 0,
     flagged: false
   };

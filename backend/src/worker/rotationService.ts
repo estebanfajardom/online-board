@@ -6,6 +6,7 @@ import type { BoardState } from "../board/boardState.js";
 import type { QueueService } from "../queue/queueService.js";
 import type { StorageService } from "../storage/storageService.js";
 import type { QueueItem, SlotInstance } from "../types.js";
+import type { UploadHistoryService } from "../history/uploadHistoryService.js";
 import { selectSlotsForRotation } from "./selection.js";
 
 const ROTATION_LOCK_KEY = "rotation:lock";
@@ -24,7 +25,8 @@ export class RotationService {
     private readonly queueService: QueueService,
     private readonly storageService: StorageService,
     private readonly boardState: BoardState,
-    private readonly broadcaster: BoardBroadcaster
+    private readonly broadcaster: BoardBroadcaster,
+    private readonly uploadHistoryService: UploadHistoryService
   ) {}
 
   async start() {
@@ -55,7 +57,7 @@ export class RotationService {
         return;
       }
 
-      await this.storageService.deleteObject(this.extractObjectKey(removedSlot.imageUrl));
+      await this.finalizeRemovedSlot(removedSlot, new Date());
       await this.fillSpecificSlots([removedSlot.slotId], Date.now());
     });
   }
@@ -67,7 +69,7 @@ export class RotationService {
     await Promise.all(
       expiredSlots.map(async (slot) => {
         this.boardState.removeSlotById(slot.slotId);
-        await this.storageService.deleteObject(this.extractObjectKey(slot.imageUrl));
+        await this.finalizeRemovedSlot(slot, new Date(now));
       })
     );
 
@@ -106,6 +108,7 @@ export class RotationService {
     return {
       slotId,
       itemId: item.id,
+      userId: item.userId,
       title: item.title,
       description: item.description,
       imageUrl: item.imageUrl,
@@ -113,6 +116,7 @@ export class RotationService {
       createdAt: item.createdAt,
       expiresAt: now + env.SLOT_DURATION_SECONDS * 1000,
       reactions: { like: 0, fire: 0 },
+      totalViews: 0,
       concurrentViewers: 0,
       flagged: false
     };
@@ -121,6 +125,30 @@ export class RotationService {
   private extractObjectKey(imageUrl: string) {
     const url = new URL(imageUrl);
     return url.pathname.split("/").slice(2).join("/");
+  }
+
+  private async finalizeRemovedSlot(slot: SlotInstance, removedAt: Date) {
+    if (slot.userId) {
+      try {
+        await this.uploadHistoryService.recordCompletedUpload(slot, removedAt);
+      } catch (error) {
+        console.error("No se pudo persistir el historial del slot removido", {
+          itemId: slot.itemId,
+          slotId: slot.slotId,
+          error
+        });
+      }
+    }
+
+    try {
+      await this.storageService.deleteObject(this.extractObjectKey(slot.imageUrl));
+    } catch (error) {
+      console.error("No se pudo borrar la imagen del slot removido", {
+        itemId: slot.itemId,
+        slotId: slot.slotId,
+        error
+      });
+    }
   }
 
   private async withRotationLock<T>(fn: () => Promise<T>) {

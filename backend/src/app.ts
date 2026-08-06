@@ -2,7 +2,12 @@ import express from "express";
 import cors from "cors";
 import multer from "multer";
 import { z } from "zod";
+import { AuthConflictError, AuthInvalidCredentialsError } from "./auth/errors.js";
+import { requireAuth, resolveOptionalUserId } from "./auth/middleware.js";
+import type { AuthService } from "./auth/authService.js";
+import { loginSchema, registerSchema } from "./auth/schemas.js";
 import { env } from "./config/env.js";
+import type { UploadHistoryService } from "./history/uploadHistoryService.js";
 import type { ModerationProvider } from "./moderation/provider.js";
 import type { QueueService } from "./queue/queueService.js";
 import type { StorageService } from "./storage/storageService.js";
@@ -32,6 +37,8 @@ type AppDeps = {
   broadcaster: BoardBroadcaster;
   reportService: ReportService;
   rotationService: RotationService;
+  authService: AuthService;
+  uploadHistoryService: UploadHistoryService;
 };
 
 export function createApp(deps: AppDeps) {
@@ -62,6 +69,61 @@ export function createApp(deps: AppDeps) {
       const queueStatus = await deps.queueService.getStatus();
       deps.broadcaster.applyViewerCounts();
       res.json(deps.boardState.toSnapshot(queueStatus));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/auth/register", async (req, res, next) => {
+    try {
+      const parsedBody = registerSchema.safeParse(req.body);
+      if (!parsedBody.success) {
+        res.status(400).json({
+          error: "Datos invalidos.",
+          details: parsedBody.error.flatten()
+        });
+        return;
+      }
+
+      const user = await deps.authService.register(parsedBody.data);
+      res.status(201).json({ user });
+    } catch (error) {
+      if (error instanceof AuthConflictError) {
+        res.status(409).json({ error: error.message });
+        return;
+      }
+
+      next(error);
+    }
+  });
+
+  app.post("/api/auth/login", async (req, res, next) => {
+    try {
+      const parsedBody = loginSchema.safeParse(req.body);
+      if (!parsedBody.success) {
+        res.status(400).json({
+          error: "Datos invalidos.",
+          details: parsedBody.error.flatten()
+        });
+        return;
+      }
+
+      const result = await deps.authService.login(parsedBody.data);
+      res.json(result);
+    } catch (error) {
+      if (error instanceof AuthInvalidCredentialsError) {
+        res.status(401).json({ error: error.message });
+        return;
+      }
+
+      next(error);
+    }
+  });
+
+  app.get("/api/me/uploads", requireAuth(deps.authService), async (req, res, next) => {
+    try {
+      const uploads = await deps.uploadHistoryService.listUserUploads(req.authUserId!);
+      res.json({ uploads });
     } catch (error) {
       next(error);
     }
@@ -106,6 +168,7 @@ export function createApp(deps: AppDeps) {
         const requesterIpHash = hashIp(requesterIp);
         const rateLimitKey = uploadsPerIpKey(env.DAILY_CAPACITY_RESET_TIMEZONE, requesterIpHash);
         const isBypassed = env.RATE_LIMIT_BYPASS_IPS.includes(requesterIp);
+        const userId = resolveOptionalUserId(req, deps.authService);
 
         if (!isBypassed) {
           const currentUploads = await deps.redis.get(rateLimitKey);
@@ -140,6 +203,7 @@ export function createApp(deps: AppDeps) {
 
         const queueItem = {
           id,
+          userId,
           title: parsedBody.data.title,
           description: parsedBody.data.description,
           imageUrl,
